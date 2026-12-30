@@ -164,16 +164,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           style={{ borderColor: "var(--border)" }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center font-mono-num text-xs font-bold shrink-0 border"
-              style={{
-                background: "var(--accent-soft)",
-                borderColor: "color-mix(in srgb, var(--accent) 40%, transparent)",
-                color: "var(--accent)",
-              }}
-            >
-              JB
-            </div>
+            {collapsed ? (
+              <button
+                type="button"
+                onClick={() => setCollapsed(false)}
+                title="展开侧边栏"
+                aria-label="展开侧边栏"
+                className="group w-9 h-9 rounded-xl flex items-center justify-center font-mono-num text-xs font-bold shrink-0 border cursor-pointer transition-colors hover:border-amber-400"
+                style={{
+                  background: "var(--accent-soft)",
+                  borderColor: "color-mix(in srgb, var(--accent) 40%, transparent)",
+                  color: "var(--accent)",
+                }}
+              >
+                <span className="group-hover:hidden">JB</span>
+                <ChevronRight className="w-4 h-4 hidden group-hover:block" />
+              </button>
+            ) : (
+              <div
+                className="w-9 h-9 rounded-xl flex items-center justify-center font-mono-num text-xs font-bold shrink-0 border"
+                style={{
+                  background: "var(--accent-soft)",
+                  borderColor: "color-mix(in srgb, var(--accent) 40%, transparent)",
+                  color: "var(--accent)",
+                }}
+              >
+                JB
+              </div>
+            )}
             {!collapsed && (
               <div className="min-w-0">
                 <div className="text-sm font-bold tracking-tight truncate">JavBus Studio</div>
@@ -202,16 +220,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="p-2.5 border-t flex flex-col gap-2" style={{ borderColor: "var(--border)" }}>
-          {collapsed && (
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              className="btn btn-subtle btn-sm w-full"
-              title="展开侧边栏"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          )}
           {!collapsed && (
             <div
               className="px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2"
