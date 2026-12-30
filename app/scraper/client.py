@@ -32,6 +32,7 @@ class JavBusClient:
             "headers": headers,
             "timeout": settings.request_timeout,
             "follow_redirects": True,
+            "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16),
         }
 
         if http_proxy and https_proxy and http_proxy != https_proxy:

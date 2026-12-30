@@ -163,6 +163,7 @@ function showAppConfirm({
   okBtn.textContent = confirmText;
   cancelBtn.textContent = cancelText;
   okBtn.classList.toggle("danger-btn", Boolean(danger));
+  document.getElementById("appConfirmSkipBtn")?.classList.add("hidden");
   document.getElementById("appConfirmKeepBtn")?.classList.add("hidden");
   bringModalToFront(modal);
   modal.classList.remove("hidden");
@@ -186,12 +187,20 @@ function showAppConfirm({
 }
 
 function showPushExistChoice(message) {
-  // 库里已有同番号时，三个选择：删原片再推、只推不删、取消
+  // 库里已有同番号时，四个选择：跳过已存在、删原片再推、只推不删、取消
   const modal = ensureConfirmModal();
   const titleEl = document.getElementById("appConfirmTitle");
   const messageEl = document.getElementById("appConfirmMessage");
   const okBtn = document.getElementById("appConfirmOkBtn");
   const cancelBtn = document.getElementById("appConfirmCancelBtn");
+  let skipBtn = document.getElementById("appConfirmSkipBtn");
+  if (!skipBtn) {
+    skipBtn = document.createElement("button");
+    skipBtn.id = "appConfirmSkipBtn";
+    skipBtn.type = "button";
+    skipBtn.className = "ghost-btn";
+    cancelBtn.parentElement.insertBefore(skipBtn, okBtn);
+  }
   let keepBtn = document.getElementById("appConfirmKeepBtn");
   if (!keepBtn) {
     keepBtn = document.createElement("button");
@@ -205,29 +214,35 @@ function showPushExistChoice(message) {
   messageEl.style.whiteSpace = "pre-wrap";
   okBtn.textContent = "继续推送并删除原视频";
   keepBtn.textContent = "继续推送不删除";
+  skipBtn.textContent = "跳过已存在的资源";
   cancelBtn.textContent = "取消推送";
   okBtn.classList.add("danger-btn");
+  skipBtn.classList.remove("hidden");
   keepBtn.classList.remove("hidden");
   bringModalToFront(modal);
   modal.classList.remove("hidden");
   return new Promise((resolve) => {
     const finish = (value) => {
       modal.classList.add("hidden");
+      skipBtn.classList.add("hidden");
       keepBtn.classList.add("hidden");
       okBtn.removeEventListener("click", onDelete);
       keepBtn.removeEventListener("click", onKeep);
+      skipBtn.removeEventListener("click", onSkip);
       cancelBtn.removeEventListener("click", onCancel);
       modal.removeEventListener("click", onBackdrop);
       resolve(value);
     };
     const onDelete = () => finish("delete");
     const onKeep = () => finish("keep");
+    const onSkip = () => finish("skip");
     const onCancel = () => finish("cancel");
     const onBackdrop = (event) => {
       if (event.target === modal) finish("cancel");
     };
     okBtn.addEventListener("click", onDelete);
     keepBtn.addEventListener("click", onKeep);
+    skipBtn.addEventListener("click", onSkip);
     cancelBtn.addEventListener("click", onCancel);
     modal.addEventListener("click", onBackdrop);
   });

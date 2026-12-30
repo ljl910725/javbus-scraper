@@ -220,10 +220,19 @@ async function confirmP115MagnetPush() {
     return;
   }
   const libraryDecision = await decideLibraryPush({
-    codes: pendingP115Magnet.code ? [pendingP115Magnet.code] : [],
-    links: [pendingP115Magnet.magnet],
+    items: [{ code: pendingP115Magnet.code || "", link: pendingP115Magnet.magnet }],
+    totalCount: 1,
   });
   if (libraryDecision.action === "cancel") return;
+  if (libraryDecision.action === "skip") {
+    const codeHint = pendingP115Magnet.code ? `（${pendingP115Magnet.code}）` : "";
+    const msg = `已跳过本地已存在的资源${codeHint}`;
+    setStatus(msg);
+    showToast(msg, { type: "success", timeout: 4500 });
+    setP115PasteStatus(msg);
+    closeP115MagnetModal();
+    return;
+  }
   p115MagnetConfirmBtn.disabled = true;
   setP115MagnetStatus(`正在推送到 ${label}...`);
   const button = pendingP115Magnet.button;

@@ -81,3 +81,19 @@ def test_lookup_finds_existing_code_from_number_or_link(library_db):
     by_link = lookup_library(1, [], [link])
     assert by_link[0]["links"] == [link]
     assert lookup_library(1, ["SSIS-001"], []) == []
+
+    # 磁力链接本身不含番号时，通过 items 传入番号也能匹配并带回原链接，方便跳过已存在资源
+    plain_link = "magnet:?xt=urn:btih:1234567890abcdef"
+    by_items = lookup_library(
+        1,
+        [],
+        [],
+        items=[
+            {"code": "ipx-177", "link": plain_link},
+            {"code": "SSIS-001", "link": "magnet:?xt=urn:btih:fedcba0987654321"},
+        ],
+    )
+    assert len(by_items) == 1
+    assert by_items[0]["code"] == "IPX-177"
+    assert by_items[0]["links"] == [plain_link]
+    assert by_items[0]["codes"] == ["ipx-177"]

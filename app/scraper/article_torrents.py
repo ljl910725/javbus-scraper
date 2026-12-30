@@ -1,5 +1,6 @@
 import asyncio
 import re
+import weakref
 
 import httpx
 
@@ -84,6 +85,34 @@ def _http_error_text(exc: Exception) -> str:
     return str(exc) or type(exc).__name__
 
 
+_torrents_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_torrents_client() -> httpx.AsyncClient:
+    loop = asyncio.get_running_loop()
+    client = _torrents_clients.get(loop)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            timeout=settings.request_timeout,
+            follow_redirects=True,
+            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+        )
+        _torrents_clients[loop] = client
+    return client
+
+
+async def close_torrents_client() -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    client = _torrents_clients.pop(loop, None)
+    if client is not None and not client.is_closed:
+        await client.aclose()
+
+
 async def fetch_article_torrents_with_status(keyword: str) -> tuple[list[MagnetLink], str | None]:
     url = (settings.torrents_api_url or "").strip()
     api_key = (settings.torrents_api_key or "").strip()
@@ -93,14 +122,14 @@ async def fetch_article_torrents_with_status(keyword: str) -> tuple[list[MagnetL
         return [], "关键词为空"
 
     try:
-        async with httpx.AsyncClient(timeout=settings.request_timeout, follow_redirects=True) as client:
-            response = await client.get(
-                url,
-                params={"keyword": keyword},
-                headers={"X-API-Key": api_key},
-            )
-            response.raise_for_status()
-            payload = response.json()
+        client = _get_torrents_client()
+        response = await client.get(
+            url,
+            params={"keyword": keyword},
+            headers={"X-API-Key": api_key},
+        )
+        response.raise_for_status()
+        payload = response.json()
     except Exception as exc:
         return [], _http_error_text(exc)
 
@@ -192,36 +221,36 @@ async def fetch_article_quality_map(codes: list[str]) -> dict[str, dict[str, boo
 
     flags: dict[str, dict[str, bool]] = {}
     sem = asyncio.Semaphore(8)
+    client = _get_torrents_client()
 
-    async with httpx.AsyncClient(timeout=settings.request_timeout, follow_redirects=True) as client:
-        async def one(code: str) -> None:
-            async with sem:
-                try:
-                    response = await client.get(
-                        url,
-                        params={"keyword": code},
-                        headers={"X-API-Key": api_key},
-                    )
-                    response.raise_for_status()
-                    payload = response.json()
-                except Exception:
-                    return
-                if not isinstance(payload, dict) or payload.get("code") not in {0, "0", None}:
-                    return
-                items = payload.get("data") or []
-                if not isinstance(items, list):
-                    return
-                magnets: list[MagnetLink] = []
-                for item in items:
-                    if not isinstance(item, dict):
-                        continue
-                    magnet = _item_to_magnet(item)
-                    if magnet:
-                        magnets.append(magnet)
-                flags[code] = quality_flags_from_magnets(magnets)
-                compact = re.sub(r"[^A-Z0-9]", "", code)
-                if compact and compact not in flags:
-                    flags[compact] = flags[code]
+    async def one(code: str) -> None:
+        async with sem:
+            try:
+                response = await client.get(
+                    url,
+                    params={"keyword": code},
+                    headers={"X-API-Key": api_key},
+                )
+                response.raise_for_status()
+                payload = response.json()
+            except Exception:
+                return
+            if not isinstance(payload, dict) or payload.get("code") not in {0, "0", None}:
+                return
+            items = payload.get("data") or []
+            if not isinstance(items, list):
+                return
+            magnets: list[MagnetLink] = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                magnet = _item_to_magnet(item)
+                if magnet:
+                    magnets.append(magnet)
+            flags[code] = quality_flags_from_magnets(magnets)
+            compact = re.sub(r"[^A-Z0-9]", "", code)
+            if compact and compact not in flags:
+                flags[compact] = flags[code]
 
-        await asyncio.gather(*(one(code) for code in unique))
+    await asyncio.gather(*(one(code) for code in unique))
     return flags

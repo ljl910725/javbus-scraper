@@ -17,6 +17,7 @@ from app.routes.missing_subs import router as missing_subs_router
 from app.routes.subtitles import router as subtitles_router
 from app.routes.settings import router as settings_router
 from app.routes.translate import router as translate_router
+from app.scraper.article_torrents import close_torrents_client
 from app.scraper.client import close_client
 
 
@@ -29,6 +30,7 @@ async def lifespan(_app: FastAPI):
     finally:
         daily_task.cancel()
         await close_client()
+        await close_torrents_client()
 
 
 async def _daily_library_loop() -> None:

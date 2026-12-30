@@ -48,5 +48,11 @@ async def scan_library_stream(body: LibraryPathRequest, request: Request, user: 
 
 @router.post("/lookup")
 async def lookup(body: LibraryLookupRequest, user: CurrentUser) -> dict:
-    groups = await asyncio.to_thread(lookup_library, user["id"], body.codes, body.links)
+    groups = await asyncio.to_thread(
+        lookup_library,
+        user["id"],
+        body.codes,
+        body.links,
+        [item.model_dump() for item in body.items],
+    )
     return {"groups": groups}

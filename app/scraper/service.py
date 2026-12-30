@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import re
 from pathlib import Path
 
@@ -31,7 +32,16 @@ from app.scraper.parser import (
 )
 
 
-BATCH_CONCURRENCY = 3
+BATCH_CONCURRENCY = max(1, settings.batch_concurrency)
+_PARSE_POOL = ThreadPoolExecutor(
+    max_workers=max(4, BATCH_CONCURRENCY),
+    thread_name_prefix="javbus-parse",
+)
+
+
+async def _run_in_parse_thread(func, *args, **kwargs):
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_PARSE_POOL, lambda: func(*args, **kwargs))
 
 
 class ScrapeError(Exception):
@@ -69,7 +79,7 @@ async def _fetch_detail(
     code: str,
 ) -> ParsedMovie:
     html = await client.get_text(url)
-    return parse_detail_page(html, source_url=url, expected_code=code)
+    return await _run_in_parse_thread(parse_detail_page, html, source_url=url, expected_code=code)
 
 
 async def _try_detail(
@@ -98,14 +108,14 @@ async def _search_detail(
             return None
         raise
 
-    slugs = find_search_results(search_html, code)
+    slugs = await _run_in_parse_thread(find_search_results, search_html, code)
     for slug in slugs:
         movie = await _try_detail(client, search_result_url(slug), code)
         if movie:
             return movie
 
     wanted = {item.upper() for item in lookup_codes(code)}
-    previews = parse_fuzzy_search_page(search_html, source_url=search_url)
+    previews = await _run_in_parse_thread(parse_fuzzy_search_page, search_html, source_url=search_url)
     matches = [item for item in previews if item.code.upper() in wanted]
     if not matches and len(previews) == 1:
         matches = previews
@@ -271,38 +281,38 @@ async def scrape_movies_batch(
     user_settings: dict | None = None,
 ) -> tuple[list[MovieInfo], list[tuple[str, str]]]:
     client = get_client(user_settings)
-    results: list[MovieInfo] = []
-    errors: list[tuple[str, str]] = []
     pending = [(code, normalize_code(code)) for code in codes]
     pending = [(code, normalized) for code, normalized in pending if normalized]
+    if not pending:
+        return [], []
 
-    # 每批同时查 BATCH_CONCURRENCY 个，批与批之间仍隔 request_delay，避免请求太密被 JavBus 拦
-    for start in range(0, len(pending), BATCH_CONCURRENCY):
-        batch = pending[start : start + BATCH_CONCURRENCY]
-        outcomes = await asyncio.gather(
-            *(
-                scrape_movie(
-                    normalized,
-                    download_cover=download_cover,
-                    client=client,
-                    user_settings=user_settings,
-                )
-                for _, normalized in batch
-            ),
-            return_exceptions=True,
-        )
+    # 滑动窗口并发抓取 + 线程池解析 HTML，任一番号完成后立刻补位，结果仍按输入顺序返回
+    limit = max(1, int(BATCH_CONCURRENCY))
+    semaphore = asyncio.Semaphore(limit)
 
-        # 按输入顺序收结果，前端列表顺序和以前一样
-        for (code, _), outcome in zip(batch, outcomes):
-            if isinstance(outcome, MovieInfo):
-                results.append(outcome)
-            elif isinstance(outcome, ScrapeError):
-                errors.append((code.strip(), str(outcome)))
-            else:
-                errors.append((code.strip(), f"请求失败: {outcome}"))
+    async def _scrape_one(normalized: str) -> MovieInfo:
+        async with semaphore:
+            return await scrape_movie(
+                normalized,
+                download_cover=download_cover,
+                client=client,
+                user_settings=user_settings,
+            )
 
-        if start + BATCH_CONCURRENCY < len(pending):
-            await asyncio.sleep(settings.request_delay)
+    outcomes = await asyncio.gather(
+        *(_scrape_one(normalized) for _, normalized in pending),
+        return_exceptions=True,
+    )
+
+    results: list[MovieInfo] = []
+    errors: list[tuple[str, str]] = []
+    for (code, _), outcome in zip(pending, outcomes):
+        if isinstance(outcome, MovieInfo):
+            results.append(outcome)
+        elif isinstance(outcome, ScrapeError):
+            errors.append((code.strip(), str(outcome)))
+        else:
+            errors.append((code.strip(), f"请求失败: {outcome}"))
 
     return results, errors
 
@@ -334,7 +344,11 @@ async def fuzzy_search_movies(
         elif not query_magnets:
             torrents_error = "磁力接口：未找到匹配磁力"
     html = html_or_err if isinstance(html_or_err, str) else ""
-    previews = parse_fuzzy_search_page(html, source_url=search_url) if html else []
+    previews = (
+        await _run_in_parse_thread(parse_fuzzy_search_page, html, source_url=search_url)
+        if html
+        else []
+    )
     query_code = normalize_code(keywords) or keywords.strip().upper()
     query_compact = re.sub(r"[^A-Z0-9]", "", query_code)
     query_flags = quality_flags_from_magnets(query_magnets)

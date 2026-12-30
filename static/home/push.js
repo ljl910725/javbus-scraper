@@ -199,32 +199,34 @@ function renderP115PasteErrors(failed) {
     <ul>${renderFailureListHtml(failed)}</ul>`;
 }
 
-function presentPushOutcome(data, { magnets = [], folderHint = "", source = "" } = {}) {
+function presentPushOutcome(data, { magnets = [], folderHint = "", source = "", skippedCount = 0 } = {}) {
   const results = alignPushResults(magnets, data?.results || []);
   const failed = results.filter((row) => !row.success);
   const okCount = results.length - failed.length;
   const backendLabel =
     data?.backend === "cd2" ? "CD2" : data?.backend === "p115" ? "115" : currentOfflineLabel();
   const hint = folderHint || "";
+  const skippedSuffix = skippedCount > 0 ? `（已跳过 ${skippedCount} 条本地已存在）` : "";
 
   if (!results.length) {
     const fallback = data?.success === false
       ? pushFailureMessage(data)
       : data?.message || "推送完成";
     if (data?.success === false) {
-      setStatus(`${backendLabel}${hint} ${fallback}`);
+      setStatus(`${backendLabel}${hint} ${fallback}${skippedSuffix}`);
       showToast(`推送失败：${fallback}`, { type: "error", timeout: 7200 });
-      if (source === "paste") setP115PasteStatus(fallback, true);
+      if (source === "paste") setP115PasteStatus(`${fallback}${skippedSuffix}`, true);
       return false;
     }
-    setStatus(`${backendLabel}${hint} ${fallback}`);
-    if (source === "paste") setP115PasteStatus(`${backendLabel}${hint} ${fallback}`);
+    setStatus(`${backendLabel}${hint} ${fallback}${skippedSuffix}`);
+    if (source === "paste") setP115PasteStatus(`${backendLabel}${hint} ${fallback}${skippedSuffix}`);
     return true;
   }
 
   if (!failed.length) {
-    const summary = `${backendLabel}${hint} 已推送 ${okCount} 条`;
+    const summary = `${backendLabel}${hint} 已推送 ${okCount} 条${skippedSuffix}`;
     setStatus(summary);
+    if (skippedCount > 0) showToast(summary, { type: "success", timeout: 4500 });
     if (source === "paste") {
       renderP115PasteList(magnets, results);
       renderP115PasteErrors([]);
@@ -235,9 +237,10 @@ function presentPushOutcome(data, { magnets = [], folderHint = "", source = "" }
     return true;
   }
 
-  const summary = okCount
-    ? `${backendLabel}${hint} 成功 ${okCount} 条，失败 ${failed.length} 条`
-    : `${backendLabel}${hint} ${failed.length} 条全部失败`;
+  const summary =
+    (okCount
+      ? `${backendLabel}${hint} 成功 ${okCount} 条，失败 ${failed.length} 条`
+      : `${backendLabel}${hint} ${failed.length} 条全部失败`) + skippedSuffix;
   setStatus(summary);
   showToast(summary, { type: "error", timeout: 8000 });
   if (source === "paste") {
@@ -256,18 +259,106 @@ function presentPushOutcome(data, { magnets = [], folderHint = "", source = "" }
   return false;
 }
 
-async function lookupLocalVideos({ codes = [], links = [] } = {}) {
+async function lookupLocalVideos({ codes = [], links = [], items = [] } = {}) {
   const res = await authFetch("/api/library/lookup", {
     method: "POST",
-    body: JSON.stringify({ codes, links }),
+    body: JSON.stringify({ codes, links, items }),
   });
   if (!res.ok) return [];
   const data = await res.json().catch(() => ({}));
   return data.groups || [];
 }
 
-function libraryExistMessage(groups) {
-  return groups
+function buildMatchedLibrarySets(groups) {
+  const codes = new Set();
+  const links = new Set();
+  (groups || []).forEach((group) => {
+    const primary = String(group?.code || "").trim().toUpperCase();
+    if (primary) codes.add(primary);
+    (group?.codes || []).forEach((code) => {
+      const normalized = String(code || "").trim().toUpperCase();
+      if (normalized) codes.add(normalized);
+    });
+    (group?.links || []).forEach((link) => {
+      const normalized = String(link || "").trim().toLowerCase();
+      if (normalized) links.add(normalized);
+    });
+  });
+  return { codes, links };
+}
+
+function filterExistingPushTargets({ magnets = [], code = null, items = [] } = {}, groups = []) {
+  const { codes: matchedCodes, links: matchedLinks } = buildMatchedLibrarySets(groups);
+  if (Array.isArray(items) && items.length) {
+    const remainingItems = [];
+    let skippedCount = 0;
+    items.forEach((entry) => {
+      const entryCode = String(entry?.code || "").trim().toUpperCase();
+      const entryLink = String(entry?.link || "").trim();
+      const isExisting =
+        (entryLink && matchedLinks.has(entryLink.toLowerCase())) ||
+        (entryCode && matchedCodes.has(entryCode));
+      if (isExisting) {
+        skippedCount += 1;
+      } else {
+        remainingItems.push(entry);
+      }
+    });
+    return {
+      remainingItems,
+      remainingMagnets: remainingItems.map((entry) => entry.link).filter(Boolean),
+      remainingCode: null,
+      skippedCount,
+    };
+  }
+  if (Array.isArray(magnets) && magnets.length) {
+    const codeKey = String(code || "").trim().toUpperCase();
+    if (codeKey && matchedCodes.has(codeKey)) {
+      return {
+        remainingItems: [],
+        remainingMagnets: [],
+        remainingCode: null,
+        skippedCount: magnets.length,
+      };
+    }
+    const remainingMagnets = [];
+    let skippedCount = 0;
+    magnets.forEach((link) => {
+      const key = String(link || "").trim().toLowerCase();
+      if (key && matchedLinks.has(key)) {
+        skippedCount += 1;
+      } else {
+        remainingMagnets.push(link);
+      }
+    });
+    return {
+      remainingItems: [],
+      remainingMagnets,
+      remainingCode: remainingMagnets.length ? code : null,
+      skippedCount,
+    };
+  }
+  if (code) {
+    const codeKey = String(code || "").trim().toUpperCase();
+    if ((codeKey && matchedCodes.has(codeKey)) || (groups || []).length > 0) {
+      return {
+        remainingItems: [],
+        remainingMagnets: [],
+        remainingCode: null,
+        skippedCount: 1,
+      };
+    }
+  }
+  return {
+    remainingItems: [],
+    remainingMagnets: Array.isArray(magnets) ? [...magnets] : [],
+    remainingCode: code || null,
+    skippedCount: 0,
+  };
+}
+
+function libraryExistMessage(groups, { totalCount = 0, skippedCount = 0 } = {}) {
+  const details = groups
     .map((group) => {
       const files = (group.files || [])
         .map((file) => `${file.name}（${formatBytes(file.size) || "0 B"}）\n${file.path}`)
@@ -275,12 +366,32 @@ function libraryExistMessage(groups) {
       return `${group.code}\n${files}`;
     })
     .join("\n\n");
+  if (totalCount > 1 && skippedCount > 0) {
+    const remaining = Math.max(0, totalCount - skippedCount);
+    const summary =
+      remaining > 0
+        ? `共 ${totalCount} 条待推送，其中 ${skippedCount} 条本地已存在，选择跳过将推送其余 ${remaining} 条：`
+        : `本次待推送的 ${totalCount} 条本地均已存在：`;
+    return `${summary}\n\n${details}`;
+  }
+  return details;
 }
 
-async function decideLibraryPush({ codes = [], links = [] } = {}) {
-  const groups = await lookupLocalVideos({ codes, links });
+async function decideLibraryPush({ codes = [], links = [], items = [], totalCount = 0 } = {}) {
+  const groups = await lookupLocalVideos({ codes, links, items });
   if (!groups.length) return { action: "keep", groups: [] };
-  const action = await showPushExistChoice(libraryExistMessage(groups));
+  const preview = filterExistingPushTargets(
+    {
+      magnets: links,
+      code: codes.length === 1 ? codes[0] : null,
+      items,
+    },
+    groups
+  );
+  const count = totalCount || items.length || links.length || codes.length;
+  const action = await showPushExistChoice(
+    libraryExistMessage(groups, { totalCount: count, skippedCount: preview.skippedCount })
+  );
   return { action, groups };
 }
 
@@ -310,12 +421,14 @@ async function deletePushedLibraryFiles(groups, { magnets = [], results = [], co
 async function pushToOffline({
   magnets = [],
   code = null,
+  items = [],
   pushBest = false,
   button = null,
   pushFolderId = null,
   onSuccess = null,
   source = "",
   libraryDecision = null,
+  skippedCount = 0,
 }) {
   if (!pushReady) {
     setStatus("推送未就绪，请登录后在配置页设置 CD2 或 115");
@@ -331,18 +444,55 @@ async function pushToOffline({
       if (pushFolders.length === 1) {
         pushFolderId = pushFolders[0].id;
       } else {
-        openPushFolderModal({ magnets, code, pushBest, button, onSuccess, source });
+        openPushFolderModal({
+          magnets,
+          code,
+          items,
+          pushBest,
+          button,
+          onSuccess,
+          source,
+          libraryDecision,
+          skippedCount,
+        });
         return false;
       }
     }
   }
 
+  const origCode = code;
+  const totalCount = items.length || magnets.length || (code ? 1 : 0);
   if (!libraryDecision) {
+    const lookupItems = items.length
+      ? items
+      : code && magnets.length === 1
+        ? [{ code, link: magnets[0] }]
+        : [];
     libraryDecision = await decideLibraryPush({
-      codes: code ? [code] : [],
-      links: magnets,
+      codes: code && !lookupItems.length ? [code] : [],
+      links: lookupItems.length ? [] : magnets,
+      items: lookupItems,
+      totalCount,
     });
     if (libraryDecision.action === "cancel") {
+      return false;
+    }
+  }
+
+  if (libraryDecision.action === "skip") {
+    const filtered = filterExistingPushTargets({ magnets, code, items }, libraryDecision.groups);
+    skippedCount += filtered.skippedCount;
+    magnets = filtered.remainingMagnets;
+    code = filtered.remainingCode;
+    items = filtered.remainingItems;
+    if (!magnets.length && !code) {
+      const msg =
+        origCode && totalCount === 1
+          ? `已跳过本地已存在的资源（${origCode}）`
+          : `已跳过 ${skippedCount || totalCount} 条本地已存在的资源，无需推送`;
+      setStatus(msg);
+      showToast(msg, { type: "success", timeout: 4500 });
+      if (source === "paste") setP115PasteStatus(msg);
       return false;
     }
   }
@@ -366,7 +516,7 @@ async function pushToOffline({
     if (!res.ok) throw new Error(apiErrorMessage(data, `HTTP ${res.status}`));
     const folder = pushFolders.find((item) => item.id === pushFolderId);
     const folderHint = folder ? ` → ${folder.name}` : "";
-    const allOk = presentPushOutcome(data, { magnets, folderHint, source });
+    const allOk = presentPushOutcome(data, { magnets, folderHint, source, skippedCount });
     if (libraryDecision.action === "delete") {
       await deletePushedLibraryFiles(libraryDecision.groups, {
         magnets,

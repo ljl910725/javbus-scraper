@@ -41,8 +41,8 @@ function renderMovieCard(movie) {
             ${renderMagnetBadges(m)}
           </span>
           <button class="copy-btn" data-link="${escapeHtml(m.link)}" type="button">复制</button>
-          ${pushReady ? `<button class="push-btn" data-link="${escapeHtml(m.link)}" type="button">${pushLabel}</button>` : ""}
-          ${p115Ready && pushBackend !== "p115" ? `<button class="push-115-btn ghost-btn" data-link="${escapeHtml(m.link)}" type="button">推送115</button>` : ""}
+          ${pushReady ? `<button class="push-btn" data-code="${escapeHtml(movie.code)}" data-link="${escapeHtml(m.link)}" type="button">${pushLabel}</button>` : ""}
+          ${p115Ready && pushBackend !== "p115" ? `<button class="push-115-btn ghost-btn" data-code="${escapeHtml(movie.code)}" data-link="${escapeHtml(m.link)}" type="button">推送115</button>` : ""}
         </div>`
           )
           .join("")

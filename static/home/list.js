@@ -418,17 +418,19 @@ function renderListToolbar(pageData) {
     </div>`;
 }
 
-function renderListResultsView() {
+function renderListResultsView({ preserveStatus = false } = {}) {
   const pageData = getPaginatedListResults();
   resultsEl.innerHTML = `
     ${renderListToolbar(pageData)}
     <div class="fuzzy-results${listBulkMode ? " bulk-mode" : ""}${
       pageData.items.length ? "" : " fuzzy-results-empty-state"
     }">${pageData.items.length ? pageData.items.map(renderListItem).join("") : '<p class="fuzzy-empty">没有符合筛选条件的结果</p>'}</div>`;
-  const statusText = pageData.total
-    ? `${lastListMode === "exact" ? "精确查询" : `「${lastListQuery}」`} 第 ${pageData.page}/${pageData.totalPages} 页，显示 ${pageData.items.length} / ${pageData.total} 条`
-    : `${lastListMode === "exact" ? "精确查询" : `「${lastListQuery}」`} 筛选后无结果`;
-  setStatus(statusText);
+  if (!preserveStatus) {
+    const statusText = pageData.total
+      ? `${lastListMode === "exact" ? "精确查询" : `「${lastListQuery}」`} 第 ${pageData.page}/${pageData.totalPages} 页，显示 ${pageData.items.length} / ${pageData.total} 条`
+      : `${lastListMode === "exact" ? "精确查询" : `「${lastListQuery}」`} 筛选后无结果`;
+    setStatus(statusText);
+  }
   saveSearchState();
 }
 
@@ -546,11 +548,29 @@ async function pushItemBestLink(code, link, button = null) {
       return;
     }
     await pushToOffline({ magnets: [resolved], code, button });
-    renderListResultsView();
+    renderListResultsView({ preserveStatus: true });
   } catch (err) {
     setStatus(`推送失败: ${err.message}`);
     if (button) button.textContent = pushLabel;
   }
+}
+
+async function resolveSelectedMagnetEntries(items, concurrency = 6) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < items.length) {
+        const index = cursor;
+        cursor += 1;
+        const item = items[index];
+        const link = await ensureItemMagnet(item);
+        results[index] = link ? { code: item.code, link } : null;
+      }
+    })
+  );
+  return results.filter(Boolean);
 }
 
 async function copySelectedLinks() {
@@ -560,18 +580,15 @@ async function copySelectedLinks() {
     return;
   }
   setStatus(`正在获取 ${items.length} 条最佳磁力...`, true);
-  const links = [];
-  for (const item of items) {
-    const link = await ensureItemMagnet(item);
-    if (link) links.push(link);
-  }
+  const entries = await resolveSelectedMagnetEntries(items);
+  const links = entries.map((entry) => entry.link);
   if (!links.length) {
     setStatus("所选条目没有可复制的磁力链接");
     return;
   }
   await copyMagnetLink(links.join("\n"));
   setStatus(`已复制 ${links.length} 条磁力链接`);
-  renderListResultsView();
+  renderListResultsView({ preserveStatus: true });
 }
 
 async function pushSelectedLinks(button = null) {
@@ -581,15 +598,12 @@ async function pushSelectedLinks(button = null) {
     return;
   }
   setStatus(`正在获取 ${items.length} 条最佳磁力...`, true);
-  const links = [];
-  for (const item of items) {
-    const link = await ensureItemMagnet(item);
-    if (link) links.push(link);
-  }
+  const entries = await resolveSelectedMagnetEntries(items);
+  const links = entries.map((entry) => entry.link);
   if (!links.length) {
     setStatus("所选条目没有可推送的磁力链接");
     return;
   }
-  await pushToOffline({ magnets: links, button });
-  renderListResultsView();
+  await pushToOffline({ magnets: links, items: entries, button });
+  renderListResultsView({ preserveStatus: true });
 }

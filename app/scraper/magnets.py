@@ -1,3 +1,4 @@
+import asyncio
 import re
 from urllib.parse import unquote
 
@@ -266,4 +267,4 @@ async def fetch_magnets(
     base = settings.base_url.rstrip("/")
     url = f"{base}/ajax/uncledatoolsbyajax.php?gid={gid}&lang=zh&uc={uc}"
     html = await client.get_text(url, referer=referer)
-    return parse_magnet_html(html)
+    return await asyncio.to_thread(parse_magnet_html, html)

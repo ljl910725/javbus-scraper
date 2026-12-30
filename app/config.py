@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     subtitle_browse_roots: str = "downloads"
     request_delay: float = 0.8
     request_timeout: float = 30.0
+    batch_concurrency: int = 8
     p115_cookie: str | None = None
 
     torrents_api_url: str = "http://192.168.1.135:8081/api/v1/articles/torrents"

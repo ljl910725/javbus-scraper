@@ -1646,11 +1646,17 @@ nosubLookupResults?.addEventListener("click", async (event) => {
   const pushBtn = event.target.closest(".push-btn");
   if (pushBtn) {
     if (pushBackend === "p115") {
-      await openP115MagnetModal({ magnet: pushBtn.dataset.link || "", button: pushBtn, target: "p115" });
+      await openP115MagnetModal({
+        magnet: pushBtn.dataset.link || "",
+        code: pushBtn.dataset.code || "",
+        button: pushBtn,
+        target: "p115",
+      });
       return;
     }
     await pushToOffline({
       magnets: [pushBtn.dataset.link],
+      code: pushBtn.dataset.code || null,
       button: pushBtn,
       onSuccess: afterNosubPushSuccess(),
     });

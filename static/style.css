@@ -2587,7 +2587,7 @@ button:disabled {
 }
 
 .app-confirm-card {
-  width: min(460px, 100%);
+  width: min(560px, 100%);
 }
 
 .app-confirm-message {
@@ -2595,10 +2595,13 @@ button:disabled {
   color: var(--text);
   margin: 0 0 1.1rem;
   line-height: 1.55;
+  max-height: 55vh;
+  overflow-y: auto;
 }
 
 .app-confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.55rem;
 }

@@ -161,20 +161,47 @@ def code_from_link(link: str) -> str:
     return extract_jav_code(text)
 
 
-def lookup_library(user_id: int, codes: list[str], links: list[str]) -> list[dict]:
+def _append_unique(mapping: dict[str, list[str]], key: str, value: str) -> None:
+    if not value:
+        return
+    bucket = mapping.setdefault(key, [])
+    if value not in bucket:
+        bucket.append(value)
+
+
+def lookup_library(
+    user_id: int,
+    codes: list[str],
+    links: list[str],
+    items: list[dict] | None = None,
+) -> list[dict]:
     # 链接在这里提取番号；提不出来的不拦截推送
     link_codes: dict[str, list[str]] = {}
+    raw_codes: dict[str, list[str]] = {}
     wanted: list[str] = []
+    for item in items or []:
+        raw_code = str(item.get("code") or "").strip()
+        raw_link = str(item.get("link") or "").strip()
+        found = (
+            (extract_jav_code(raw_code) or raw_code.upper()) if raw_code else ""
+        ) or (code_from_link(raw_link) if raw_link else "")
+        if not found:
+            continue
+        wanted.append(found)
+        _append_unique(raw_codes, found, raw_code)
+        _append_unique(link_codes, found, raw_link)
     for code in codes:
-        found = extract_jav_code(code) or (code or "").strip().upper()
+        raw_code = (code or "").strip()
+        found = extract_jav_code(raw_code) or raw_code.upper()
         if found:
             wanted.append(found)
+            _append_unique(raw_codes, found, raw_code)
     for link in links:
         found = code_from_link(link)
         if not found:
             continue
         wanted.append(found)
-        link_codes.setdefault(found, []).append(link)
+        _append_unique(link_codes, found, link)
     rows = db.list_local_videos_by_codes(user_id, wanted)
     grouped: dict[str, list[dict]] = {}
     for row in rows:
@@ -184,7 +211,14 @@ def lookup_library(user_id: int, codes: list[str], links: list[str]) -> list[dic
     result = []
     for code, files in grouped.items():
         files.sort(key=lambda item: item["path"])
-        result.append({"code": code, "files": files, "links": link_codes.get(code, [])})
+        result.append(
+            {
+                "code": code,
+                "files": files,
+                "links": link_codes.get(code, []),
+                "codes": raw_codes.get(code, []),
+            }
+        )
     result.sort(key=lambda item: item["code"])
     return result
 

@@ -251,9 +251,15 @@ class LibraryPathRequest(BaseModel):
     path: str
 
 
+class LibraryLookupItem(BaseModel):
+    code: str = ""
+    link: str = ""
+
+
 class LibraryLookupRequest(BaseModel):
     codes: list[str] = Field(default_factory=list)
     links: list[str] = Field(default_factory=list)
+    items: list[LibraryLookupItem] = Field(default_factory=list)
 
 
 class UserSettingsResponse(BaseModel):

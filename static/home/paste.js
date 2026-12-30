@@ -172,11 +172,35 @@ async function pushPastedMagnetsWithCurrentBackend(links, button) {
     confirmText: "推送",
   });
   if (!ok) return false;
-  const libraryDecision = await decideLibraryPush({ links });
+  const libraryDecision = await decideLibraryPush({ links, totalCount: links.length });
   if (libraryDecision.action === "cancel") return false;
+  let targetLinks = links;
+  let skippedCount = 0;
+  if (libraryDecision.action === "skip") {
+    const filtered = filterExistingPushTargets({ magnets: links }, libraryDecision.groups);
+    targetLinks = filtered.remainingMagnets;
+    skippedCount = filtered.skippedCount;
+    if (!targetLinks.length) {
+      const msg = `已跳过 ${skippedCount || links.length} 条本地已存在的资源，无需推送`;
+      setStatus(msg);
+      showToast(msg, { type: "success", timeout: 4500 });
+      setP115PasteStatus(msg);
+      return false;
+    }
+  }
   if (p115TabUsesCd2()) {
     setP115PasteStatus(`正在推送到 ${label}...`, false, true);
-    const success = await pushToOffline({ magnets: links, button, source: "paste", libraryDecision });
+    const decisionForPush =
+      libraryDecision.action === "skip"
+        ? { action: "keep", groups: [] }
+        : libraryDecision;
+    const success = await pushToOffline({
+      magnets: targetLinks,
+      button,
+      source: "paste",
+      libraryDecision: decisionForPush,
+      skippedCount,
+    });
     if (!success && !pushFolderModal?.classList.contains("hidden")) {
       setP115PasteStatus("请选择推送目录");
     }
@@ -185,18 +209,18 @@ async function pushPastedMagnetsWithCurrentBackend(links, button) {
   if (button) button.disabled = true;
   const results = [];
   try {
-    for (let index = 0; index < links.length; index += 1) {
-      setP115PasteStatus(`正在整条推送 ${index + 1}/${links.length}...`, false, true);
+    for (let index = 0; index < targetLinks.length; index += 1) {
+      setP115PasteStatus(`正在整条推送 ${index + 1}/${targetLinks.length}...`, false, true);
       try {
         const res = await authFetch("/api/p115/magnet/push", {
           method: "POST",
-          body: JSON.stringify({ magnet: links[index], info_hash: "", wanted: [] }),
+          body: JSON.stringify({ magnet: targetLinks[index], info_hash: "", wanted: [] }),
         });
         const data = await res.json().catch(() => ({}));
         const row = data.results?.[0];
         if (!res.ok) {
           results.push({
-            link: links[index],
+            link: targetLinks[index],
             success: false,
             message: apiErrorMessage(data, `第 ${index + 1} 条推送失败`),
             task_name: "",
@@ -205,7 +229,7 @@ async function pushPastedMagnetsWithCurrentBackend(links, button) {
         }
         const ok = row ? row.success !== false : data.success !== false;
         results.push({
-          link: links[index],
+          link: targetLinks[index],
           success: Boolean(ok),
           message:
             (row && row.message) ||
@@ -215,26 +239,26 @@ async function pushPastedMagnetsWithCurrentBackend(links, button) {
         });
       } catch (err) {
         results.push({
-          link: links[index],
+          link: targetLinks[index],
           success: false,
           message: err.message || `第 ${index + 1} 条推送失败`,
           task_name: "",
         });
       }
     }
-    return presentPushOutcome(
+    const success = presentPushOutcome(
       { backend: "p115", results, success: results.some((row) => row.success) },
       {
-        magnets: links,
+        magnets: targetLinks,
         folderHint: p115FolderPath ? ` → ${p115FolderPath}` : "",
         source: "paste",
+        skippedCount,
       }
-    ).then(async (success) => {
-      if (libraryDecision.action === "delete") {
-        await deletePushedLibraryFiles(libraryDecision.groups, { magnets: links, results });
-      }
-      return success;
-    });
+    );
+    if (libraryDecision.action === "delete") {
+      await deletePushedLibraryFiles(libraryDecision.groups, { magnets: targetLinks, results });
+    }
+    return success;
   } finally {
     if (button) button.disabled = false;
   }
