@@ -1546,6 +1546,8 @@ nosubLookupResults?.addEventListener("click", async (event) => {
     await openP115MagnetModal({
       magnet: listPush115.dataset.link || "",
       code: listPush115.dataset.code || "",
+      title: listPush115.dataset.title || "",
+      size: listPush115.dataset.size || "",
       button: listPush115,
       target: "p115",
     });
@@ -1559,6 +1561,8 @@ nosubLookupResults?.addEventListener("click", async (event) => {
       await openP115MagnetModal({
         magnet: listPushBest.dataset.link || "",
         code: listPushBest.dataset.code,
+        title: listPushBest.dataset.title || "",
+        size: listPushBest.dataset.size || "",
         button: listPushBest,
         target: "p115",
       });
@@ -1568,6 +1572,8 @@ nosubLookupResults?.addEventListener("click", async (event) => {
     await pushToOffline({
       magnets: existing ? [existing] : [],
       code: listPushBest.dataset.code,
+      title: listPushBest.dataset.title || "",
+      size: listPushBest.dataset.size || "",
       pushBest: !existing,
       button: listPushBest,
       onSuccess: afterNosubPushSuccess(),
@@ -1637,6 +1643,8 @@ nosubLookupResults?.addEventListener("click", async (event) => {
     await openP115MagnetModal({
       magnet: push115Btn.dataset.link || "",
       code: push115Btn.dataset.code || "",
+      title: push115Btn.dataset.title || "",
+      size: push115Btn.dataset.size || "",
       button: push115Btn,
       target: "p115",
     });
@@ -1649,6 +1657,8 @@ nosubLookupResults?.addEventListener("click", async (event) => {
       await openP115MagnetModal({
         magnet: pushBtn.dataset.link || "",
         code: pushBtn.dataset.code || "",
+        title: pushBtn.dataset.title || "",
+        size: pushBtn.dataset.size || "",
         button: pushBtn,
         target: "p115",
       });
@@ -1657,6 +1667,8 @@ nosubLookupResults?.addEventListener("click", async (event) => {
     await pushToOffline({
       magnets: [pushBtn.dataset.link],
       code: pushBtn.dataset.code || null,
+      title: pushBtn.dataset.title || "",
+      size: pushBtn.dataset.size || "",
       button: pushBtn,
       onSuccess: afterNosubPushSuccess(),
     });
@@ -1669,14 +1681,20 @@ nosubLookupResults?.addEventListener("click", async (event) => {
       await openP115MagnetModal({
         magnet: pushBestBtn.dataset.link || "",
         code: pushBestBtn.dataset.code,
+        title: pushBestBtn.dataset.title || "",
+        size: pushBestBtn.dataset.size || "",
         button: pushBestBtn,
         target: "p115",
       });
       return;
     }
+    const existing = pushBestBtn.dataset.link || "";
     await pushToOffline({
+      magnets: existing ? [existing] : [],
       code: pushBestBtn.dataset.code,
-      pushBest: true,
+      title: pushBestBtn.dataset.title || "",
+      size: pushBestBtn.dataset.size || "",
+      pushBest: !existing,
       button: pushBestBtn,
       onSuccess: afterNosubPushSuccess(),
     });

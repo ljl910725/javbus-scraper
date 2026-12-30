@@ -41,8 +41,8 @@ function renderMovieCard(movie) {
             ${renderMagnetBadges(m)}
           </span>
           <button class="copy-btn" data-link="${escapeHtml(m.link)}" type="button">复制</button>
-          ${pushReady ? `<button class="push-btn" data-code="${escapeHtml(movie.code)}" data-link="${escapeHtml(m.link)}" type="button">${pushLabel}</button>` : ""}
-          ${p115Ready && pushBackend !== "p115" ? `<button class="push-115-btn ghost-btn" data-code="${escapeHtml(movie.code)}" data-link="${escapeHtml(m.link)}" type="button">推送115</button>` : ""}
+          ${pushReady ? `<button class="push-btn" data-code="${escapeHtml(movie.code)}" data-link="${escapeHtml(m.link)}" data-title="${escapeHtml(m.title || "")}" data-size="${escapeHtml(m.size || "")}" type="button">${pushLabel}</button>` : ""}
+          ${p115Ready && pushBackend !== "p115" ? `<button class="push-115-btn ghost-btn" data-code="${escapeHtml(movie.code)}" data-link="${escapeHtml(m.link)}" data-title="${escapeHtml(m.title || "")}" data-size="${escapeHtml(m.size || "")}" type="button">推送115</button>` : ""}
         </div>`
           )
           .join("")
@@ -74,8 +74,8 @@ function renderMovieCard(movie) {
       <div class="magnets">
         <div class="magnets-header">
           <h3>磁力链接 (${magnets.length})</h3>
-          ${pushReady && magnets.length ? `<button class="push-best-btn" data-code="${escapeHtml(movie.code)}" type="button">推送最佳到${pushBackend === "cd2" ? "CD2" : "115"}</button>` : ""}
-          ${p115Ready && magnets.length && pushBackend !== "p115" ? `<button class="push-115-best-btn ghost-btn" data-code="${escapeHtml(movie.code)}" type="button">推送最佳到115</button>` : ""}
+          ${pushReady && magnets.length ? `<button class="push-best-btn" data-code="${escapeHtml(movie.code)}" data-link="${escapeHtml(magnets[0]?.link || "")}" data-title="${escapeHtml(magnets[0]?.title || "")}" data-size="${escapeHtml(magnets[0]?.size || "")}" type="button">推送最佳到${pushBackend === "cd2" ? "CD2" : "115"}</button>` : ""}
+          ${p115Ready && magnets.length && pushBackend !== "p115" ? `<button class="push-115-best-btn ghost-btn" data-code="${escapeHtml(movie.code)}" data-link="${escapeHtml(magnets[0]?.link || "")}" data-title="${escapeHtml(magnets[0]?.title || "")}" data-size="${escapeHtml(magnets[0]?.size || "")}" type="button">推送最佳到115</button>` : ""}
         </div>
         <div class="magnet-list">${magnetsHtml}</div>
         ${magnetToggleHtml ? `<div class="magnet-list-footer">${magnetToggleHtml}</div>` : ""}

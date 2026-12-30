@@ -149,17 +149,22 @@ function magnetPushFolderText(target) {
   return p115FolderPath ? `保存到 ${p115FolderPath}` : "未配置保存目录，将放到 115 默认离线目录";
 }
 
-async function openP115MagnetModal({ magnet = "", code = "", button = null, target = "" } = {}) {
+async function openP115MagnetModal({ magnet = "", code = "", title = "", size = "", button = null, target = "" } = {}) {
   const pushTarget = magnetPushTarget(target);
   const label = magnetPushLabel(pushTarget);
   if (!magnet && code) {
-    magnet = await ensureItemMagnet(code);
+    const info = await ensureItemMagnetInfo(code);
+    if (info) {
+      magnet = info.link || "";
+      title = title || info.title || "";
+      size = size || info.size || "";
+    }
   }
   if (!magnet) {
     setStatus("没有可推送的磁力链接");
     return;
   }
-  pendingP115Magnet = { magnet, code, button, parsed: null, target: pushTarget };
+  pendingP115Magnet = { magnet, code, title, size, button, parsed: null, target: pushTarget };
   if (p115MagnetModalTitle) p115MagnetModalTitle.textContent = `解析链接并推送到 ${label}`;
   if (p115MagnetConfirmBtn) p115MagnetConfirmBtn.textContent = `推送到 ${label}`;
   p115MagnetToolbar?.classList.toggle("hidden", pushTarget === "cd2");
@@ -219,12 +224,36 @@ async function confirmP115MagnetPush() {
     setP115PasteStatus(message, true);
     return;
   }
+  let incomingTitle = pendingP115Magnet.title || "";
+  let incomingSize = pendingP115Magnet.size || "";
+  const parsedFiles = Array.isArray(parsed.files) ? parsed.files : [];
+  if (parsed.parsed && parsedFiles.length) {
+    const previewOnly = pushTarget === "cd2" || parsed.selectable === false;
+    const chosenFiles = previewOnly
+      ? parsedFiles
+      : parsedFiles.filter((file) => wanted.includes(Number(file.index)));
+    const activeFiles = chosenFiles.length ? chosenFiles : parsedFiles;
+    const totalBytes = activeFiles.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+    if (totalBytes > 0) incomingSize = formatBytes(totalBytes);
+    if (activeFiles.length === 1) {
+      incomingTitle = splitMagnetPath(activeFiles[0].path).base || parsed.name || incomingTitle;
+    } else if (parsed.name) {
+      incomingTitle = `${parsed.name}（${activeFiles.length} 个文件）`;
+    }
+  }
   const libraryDecision = await decideLibraryPush({
-    items: [{ code: pendingP115Magnet.code || "", link: pendingP115Magnet.magnet }],
+    items: [
+      {
+        code: pendingP115Magnet.code || "",
+        link: pendingP115Magnet.magnet,
+        title: incomingTitle,
+        size: incomingSize,
+      },
+    ],
     totalCount: 1,
   });
-  if (libraryDecision.action === "cancel") return;
-  if (libraryDecision.action === "skip") {
+  if (libraryDecision.cancelled) return;
+  if (libraryDecision.skipGroups?.length) {
     const codeHint = pendingP115Magnet.code ? `（${pendingP115Magnet.code}）` : "";
     const msg = `已跳过本地已存在的资源${codeHint}`;
     setStatus(msg);
@@ -248,8 +277,10 @@ async function confirmP115MagnetPush() {
       const success = await pushToOffline({
         magnets: [magnet],
         code,
+        title: incomingTitle,
+        size: incomingSize,
         button,
-        libraryDecision,
+        libraryDecision: { ...libraryDecision, skipGroups: [] },
       });
       if (success) {
         setP115MagnetStatus("推送完成");
@@ -276,8 +307,8 @@ async function confirmP115MagnetPush() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(apiErrorMessage(data, "推送失败"));
     if (data.success === false) throw new Error(pushFailureMessage(data, data.message || "推送失败"));
-    if (libraryDecision.action === "delete") {
-      await deletePushedLibraryFiles(libraryDecision.groups, {
+    if (libraryDecision.deleteGroups?.length) {
+      await deletePushedLibraryFiles(libraryDecision.deleteGroups, {
         magnets: [pendingP115Magnet.magnet],
         results: data.results || [{ link: pendingP115Magnet.magnet, success: true }],
         code: pendingP115Magnet.code || "",

@@ -240,6 +240,8 @@ resultsEl.addEventListener("click", async (event) => {
     await openP115MagnetModal({
       magnet: push115Btn.dataset.link || "",
       code: push115Btn.dataset.code || "",
+      title: push115Btn.dataset.title || "",
+      size: push115Btn.dataset.size || "",
       button: push115Btn,
       target: "p115",
     });
@@ -250,7 +252,10 @@ resultsEl.addEventListener("click", async (event) => {
   if (push115BestBtn?.dataset.code) {
     event.stopPropagation();
     await openP115MagnetModal({
+      magnet: push115BestBtn.dataset.link || "",
       code: push115BestBtn.dataset.code,
+      title: push115BestBtn.dataset.title || "",
+      size: push115BestBtn.dataset.size || "",
       button: push115BestBtn,
       target: "p115",
     });
@@ -263,6 +268,8 @@ resultsEl.addEventListener("click", async (event) => {
       await openP115MagnetModal({
         magnet: pushBtn.dataset.link || "",
         code: pushBtn.dataset.code || "",
+        title: pushBtn.dataset.title || "",
+        size: pushBtn.dataset.size || "",
         button: pushBtn,
         target: "p115",
       });
@@ -271,6 +278,8 @@ resultsEl.addEventListener("click", async (event) => {
     await pushToOffline({
       magnets: [pushBtn.dataset.link],
       code: pushBtn.dataset.code || null,
+      title: pushBtn.dataset.title || "",
+      size: pushBtn.dataset.size || "",
       button: pushBtn,
     });
     return;
@@ -283,6 +292,8 @@ resultsEl.addEventListener("click", async (event) => {
       await openP115MagnetModal({
         magnet: pushBestBtn.dataset.link || "",
         code: pushBestBtn.dataset.code || "",
+        title: pushBestBtn.dataset.title || "",
+        size: pushBestBtn.dataset.size || "",
         button: pushBestBtn,
         target: "p115",
       });
@@ -292,12 +303,24 @@ resultsEl.addEventListener("click", async (event) => {
       await pushItemBestLink(
         pushBestBtn.dataset.code,
         pushBestBtn.dataset.link,
-        pushBestBtn
+        pushBestBtn,
+        {
+          title: pushBestBtn.dataset.title || "",
+          size: pushBestBtn.dataset.size || "",
+        }
       );
       return;
     }
     if (pushBestBtn.dataset.code) {
-      await pushToOffline({ code: pushBestBtn.dataset.code, pushBest: true, button: pushBestBtn });
+      const link = pushBestBtn.dataset.link || "";
+      await pushToOffline({
+        magnets: link ? [link] : [],
+        code: pushBestBtn.dataset.code,
+        title: pushBestBtn.dataset.title || "",
+        size: pushBestBtn.dataset.size || "",
+        pushBest: !link,
+        button: pushBestBtn,
+      });
     }
   }
 });

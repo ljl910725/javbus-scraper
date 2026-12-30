@@ -357,42 +357,122 @@ function filterExistingPushTargets({ magnets = [], code = null, items = [] } = {
   };
 }
 
-function libraryExistMessage(groups, { totalCount = 0, skippedCount = 0 } = {}) {
-  const details = groups
-    .map((group) => {
-      const files = (group.files || [])
-        .map((file) => `${file.name}（${formatBytes(file.size) || "0 B"}）\n${file.path}`)
-        .join("\n");
-      return `${group.code}\n${files}`;
-    })
-    .join("\n\n");
-  if (totalCount > 1 && skippedCount > 0) {
-    const remaining = Math.max(0, totalCount - skippedCount);
-    const summary =
-      remaining > 0
-        ? `共 ${totalCount} 条待推送，其中 ${skippedCount} 条本地已存在，选择跳过将推送其余 ${remaining} 条：`
-        : `本次待推送的 ${totalCount} 条本地均已存在：`;
-    return `${summary}\n\n${details}`;
+function parseLinkMeta(link) {
+  const text = String(link || "").trim();
+  if (!text) return { title: "", size: "" };
+  const ed2k = text.match(/^ed2k:\/\/\|file\|([^|]+)\|(\d+)\|/i);
+  if (ed2k) {
+    let name = ed2k[1];
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      /* keep raw */
+    }
+    const bytes = Number(ed2k[2]);
+    return {
+      title: name || shortOfflineLink(text),
+      size: Number.isFinite(bytes) && bytes > 0 ? formatBytes(bytes) : "",
+    };
   }
-  return details;
+  if (/^magnet:/i.test(text)) {
+    let title = "";
+    let size = "";
+    try {
+      const params = new URLSearchParams(text.slice(text.indexOf("?") + 1));
+      title = (params.get("dn") || "").trim();
+      const xl = Number(params.get("xl") || 0);
+      if (Number.isFinite(xl) && xl > 0) size = formatBytes(xl);
+    } catch {
+      /* ignore invalid query */
+    }
+    return {
+      title: title || shortOfflineLink(text),
+      size,
+    };
+  }
+  return { title: shortOfflineLink(text), size: "" };
 }
 
-async function decideLibraryPush({ codes = [], links = [], items = [], totalCount = 0 } = {}) {
-  const groups = await lookupLocalVideos({ codes, links, items });
-  if (!groups.length) return { action: "keep", groups: [] };
-  const preview = filterExistingPushTargets(
-    {
-      magnets: links,
-      code: codes.length === 1 ? codes[0] : null,
-      items,
-    },
-    groups
-  );
-  const count = totalCount || items.length || links.length || codes.length;
-  const action = await showPushExistChoice(
-    libraryExistMessage(groups, { totalCount: count, skippedCount: preview.skippedCount })
-  );
-  return { action, groups };
+function normalizePushEntries({ magnets = [], code = null, items = [], title = "", size = "" } = {}) {
+  if (Array.isArray(items) && items.length) {
+    return items.map((entry) => {
+      const link = String(entry?.link || "").trim();
+      const meta = link ? parseLinkMeta(link) : { title: "", size: "" };
+      return {
+        code: String(entry?.code || "").trim(),
+        link,
+        title: String(entry?.title || "").trim() || meta.title || String(entry?.code || "").trim(),
+        size: String(entry?.size || "").trim() || meta.size,
+      };
+    });
+  }
+  if (Array.isArray(magnets) && magnets.length) {
+    return magnets.map((link) => {
+      const raw = String(link || "").trim();
+      const meta = parseLinkMeta(raw);
+      return {
+        code: String(code || "").trim(),
+        link: raw,
+        title: (magnets.length === 1 && String(title || "").trim()) || meta.title || String(code || "").trim(),
+        size: (magnets.length === 1 && String(size || "").trim()) || meta.size,
+      };
+    });
+  }
+  if (code) {
+    return [
+      {
+        code: String(code).trim(),
+        link: "",
+        title: String(title || "").trim() || String(code).trim(),
+        size: String(size || "").trim(),
+      },
+    ];
+  }
+  return [];
+}
+
+function attachIncomingToGroups(groups, entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  return (groups || []).map((group) => {
+    const { codes: groupCodes, links: groupLinks } = buildMatchedLibrarySets([group]);
+    let matched = list.filter((entry) => {
+      const linkKey = String(entry?.link || "").trim().toLowerCase();
+      const codeKey = String(entry?.code || "").trim().toUpperCase();
+      return (linkKey && groupLinks.has(linkKey)) || (codeKey && groupCodes.has(codeKey));
+    });
+    if (!matched.length && groups.length === 1 && list.length === 1) {
+      matched = list;
+    }
+    return { ...group, incoming: matched };
+  });
+}
+
+async function decideLibraryPush({
+  codes = [],
+  links = [],
+  items = [],
+  title = "",
+  size = "",
+  totalCount = 0,
+} = {}) {
+  const lookupItems = (items || []).map((entry) => ({
+    code: String(entry?.code || "").trim(),
+    link: String(entry?.link || "").trim(),
+  }));
+  const groups = await lookupLocalVideos({ codes, links, items: lookupItems });
+  if (!groups.length) {
+    return { cancelled: false, skipGroups: [], deleteGroups: [], keepGroups: [], groups: [] };
+  }
+  const entries = normalizePushEntries({
+    magnets: links,
+    code: codes.length === 1 ? codes[0] : null,
+    items,
+    title,
+    size,
+  });
+  const enriched = attachIncomingToGroups(groups, entries);
+  const count = totalCount || entries.length || items.length || links.length || codes.length;
+  return showPushExistChoice({ groups: enriched, totalCount: count });
 }
 
 async function deletePushedLibraryFiles(groups, { magnets = [], results = [], code = "" } = {}) {
@@ -422,6 +502,8 @@ async function pushToOffline({
   magnets = [],
   code = null,
   items = [],
+  title = "",
+  size = "",
   pushBest = false,
   button = null,
   pushFolderId = null,
@@ -448,6 +530,8 @@ async function pushToOffline({
           magnets,
           code,
           items,
+          title,
+          size,
           pushBest,
           button,
           onSuccess,
@@ -466,21 +550,23 @@ async function pushToOffline({
     const lookupItems = items.length
       ? items
       : code && magnets.length === 1
-        ? [{ code, link: magnets[0] }]
+        ? [{ code, link: magnets[0], title, size }]
         : [];
     libraryDecision = await decideLibraryPush({
       codes: code && !lookupItems.length ? [code] : [],
       links: lookupItems.length ? [] : magnets,
       items: lookupItems,
+      title,
+      size,
       totalCount,
     });
-    if (libraryDecision.action === "cancel") {
-      return false;
-    }
+  }
+  if (libraryDecision.cancelled) {
+    return false;
   }
 
-  if (libraryDecision.action === "skip") {
-    const filtered = filterExistingPushTargets({ magnets, code, items }, libraryDecision.groups);
+  if (libraryDecision.skipGroups?.length) {
+    const filtered = filterExistingPushTargets({ magnets, code, items }, libraryDecision.skipGroups);
     skippedCount += filtered.skippedCount;
     magnets = filtered.remainingMagnets;
     code = filtered.remainingCode;
@@ -517,8 +603,8 @@ async function pushToOffline({
     const folder = pushFolders.find((item) => item.id === pushFolderId);
     const folderHint = folder ? ` → ${folder.name}` : "";
     const allOk = presentPushOutcome(data, { magnets, folderHint, source, skippedCount });
-    if (libraryDecision.action === "delete") {
-      await deletePushedLibraryFiles(libraryDecision.groups, {
+    if (libraryDecision.deleteGroups?.length) {
+      await deletePushedLibraryFiles(libraryDecision.deleteGroups, {
         magnets,
         results: data.results || [],
         code: code || "",

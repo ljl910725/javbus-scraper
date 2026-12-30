@@ -173,11 +173,11 @@ async function pushPastedMagnetsWithCurrentBackend(links, button) {
   });
   if (!ok) return false;
   const libraryDecision = await decideLibraryPush({ links, totalCount: links.length });
-  if (libraryDecision.action === "cancel") return false;
+  if (libraryDecision.cancelled) return false;
   let targetLinks = links;
   let skippedCount = 0;
-  if (libraryDecision.action === "skip") {
-    const filtered = filterExistingPushTargets({ magnets: links }, libraryDecision.groups);
+  if (libraryDecision.skipGroups?.length) {
+    const filtered = filterExistingPushTargets({ magnets: links }, libraryDecision.skipGroups);
     targetLinks = filtered.remainingMagnets;
     skippedCount = filtered.skippedCount;
     if (!targetLinks.length) {
@@ -190,10 +190,10 @@ async function pushPastedMagnetsWithCurrentBackend(links, button) {
   }
   if (p115TabUsesCd2()) {
     setP115PasteStatus(`正在推送到 ${label}...`, false, true);
-    const decisionForPush =
-      libraryDecision.action === "skip"
-        ? { action: "keep", groups: [] }
-        : libraryDecision;
+    const decisionForPush = {
+      ...libraryDecision,
+      skipGroups: [],
+    };
     const success = await pushToOffline({
       magnets: targetLinks,
       button,
@@ -255,8 +255,8 @@ async function pushPastedMagnetsWithCurrentBackend(links, button) {
         skippedCount,
       }
     );
-    if (libraryDecision.action === "delete") {
-      await deletePushedLibraryFiles(libraryDecision.groups, { magnets: targetLinks, results });
+    if (libraryDecision.deleteGroups?.length) {
+      await deletePushedLibraryFiles(libraryDecision.deleteGroups, { magnets: targetLinks, results });
     }
     return success;
   } finally {

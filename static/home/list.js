@@ -137,6 +137,7 @@ function movieToListItem(movie) {
     has_subtitle: magnets.some((m) => magnetHasSubtitle(m)),
     best_magnet_link: best?.link || "",
     best_magnet_title: best?.title || "",
+    best_magnet_size: best?.size || "",
   };
 }
 
@@ -168,18 +169,26 @@ function applyMagnetToListItem(code, magnet) {
   if (!item || !magnet) return "";
   item.best_magnet_link = magnet.link;
   item.best_magnet_title = magnet.title;
+  item.best_magnet_size = magnet.size || "";
   item.has_hd = Boolean(magnet.is_hd) || magnetIsUhd(magnet) || item.has_hd;
   item.has_subtitle = magnetHasSubtitle(magnet) || item.has_subtitle;
   item.has_ultra = item.has_ultra || magnetIsUhd(magnet);
   return item.best_magnet_link;
 }
 
-async function ensureItemMagnet(itemOrCode) {
+async function ensureItemMagnetInfo(itemOrCode) {
   const code = typeof itemOrCode === "string" ? itemOrCode : itemOrCode?.code;
-  if (!code) return "";
+  if (!code) return null;
 
   const item = typeof itemOrCode === "string" ? getListItemByCode(code) : itemOrCode;
-  if (item?.best_magnet_link) return item.best_magnet_link;
+  if (item?.best_magnet_link) {
+    return {
+      code,
+      link: item.best_magnet_link,
+      title: item.best_magnet_title || "",
+      size: item.best_magnet_size || "",
+    };
+  }
 
   let movie = exactMovieCache.get(code);
   if (!movie) {
@@ -187,7 +196,20 @@ async function ensureItemMagnet(itemOrCode) {
     exactMovieCache.set(code, movie);
   }
 
-  return applyMagnetToListItem(code, movie.magnets?.[0]);
+  const best = movie.magnets?.[0];
+  applyMagnetToListItem(code, best);
+  if (!best?.link) return null;
+  return {
+    code,
+    link: best.link,
+    title: best.title || "",
+    size: best.size || "",
+  };
+}
+
+async function ensureItemMagnet(itemOrCode) {
+  const info = await ensureItemMagnetInfo(itemOrCode);
+  return info?.link || "";
 }
 
 function toggleListBulkMode(forceValue = null) {
@@ -322,12 +344,12 @@ function renderListItem(item, extraActions = "") {
   const actionsHtml = `
     <div class="list-item-actions">
       <button class="copy-best-btn ghost-btn" data-code="${escapeHtml(item.code)}" data-link="${escapeHtml(item.best_magnet_link || "")}" type="button">复制</button>
-      <button class="push-best-btn ghost-btn" data-code="${escapeHtml(item.code)}" data-link="${escapeHtml(item.best_magnet_link || "")}" type="button"${
+      <button class="push-best-btn ghost-btn" data-code="${escapeHtml(item.code)}" data-link="${escapeHtml(item.best_magnet_link || "")}" data-title="${escapeHtml(item.best_magnet_title || "")}" data-size="${escapeHtml(item.best_magnet_size || "")}" type="button"${
         pushReady ? "" : " disabled"
       }>${pushLabel}</button>
       ${
         p115Ready && pushBackend !== "p115"
-          ? `<button class="push-115-btn ghost-btn" data-code="${escapeHtml(item.code)}" data-link="${escapeHtml(item.best_magnet_link || "")}" type="button">推送115</button>`
+          ? `<button class="push-115-btn ghost-btn" data-code="${escapeHtml(item.code)}" data-link="${escapeHtml(item.best_magnet_link || "")}" data-title="${escapeHtml(item.best_magnet_title || "")}" data-size="${escapeHtml(item.best_magnet_size || "")}" type="button">推送115</button>`
           : ""
       }
       ${extraActions}
@@ -535,19 +557,35 @@ async function copyItemBestLink(code, link, button = null) {
   }
 }
 
-async function pushItemBestLink(code, link, button = null) {
+async function pushItemBestLink(code, link, button = null, { title = "", size = "" } = {}) {
   try {
     if (button) {
       button.disabled = true;
       button.textContent = "获取中...";
     }
-    const resolved = link || await ensureItemMagnet(code);
-    if (!resolved) {
+    let resolvedLink = link;
+    let resolvedTitle = title;
+    let resolvedSize = size;
+    if (!resolvedLink || (!resolvedTitle && !resolvedSize)) {
+      const info = await ensureItemMagnetInfo(code);
+      if (info) {
+        resolvedLink = resolvedLink || info.link;
+        resolvedTitle = resolvedTitle || info.title;
+        resolvedSize = resolvedSize || info.size;
+      }
+    }
+    if (!resolvedLink) {
       setStatus(`${code} 没有可用磁力链接`);
       if (button) button.textContent = pushLabel;
       return;
     }
-    await pushToOffline({ magnets: [resolved], code, button });
+    await pushToOffline({
+      magnets: [resolvedLink],
+      code,
+      title: resolvedTitle,
+      size: resolvedSize,
+      button,
+    });
     renderListResultsView({ preserveStatus: true });
   } catch (err) {
     setStatus(`推送失败: ${err.message}`);
@@ -565,8 +603,8 @@ async function resolveSelectedMagnetEntries(items, concurrency = 6) {
         const index = cursor;
         cursor += 1;
         const item = items[index];
-        const link = await ensureItemMagnet(item);
-        results[index] = link ? { code: item.code, link } : null;
+        const info = await ensureItemMagnetInfo(item);
+        results[index] = info?.link ? info : null;
       }
     })
   );
