@@ -10,6 +10,7 @@ data/*
 !data/.gitkeep
 downloads/covers/*
 !downloads/covers/.gitkeep
+frontend/node_modules
 agent-transcripts
 .cursor
 *.md

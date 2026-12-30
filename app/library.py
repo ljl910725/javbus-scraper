@@ -109,6 +109,7 @@ def iter_scan_library(user_id: int, path: str, *, reconcile: bool, stop=None):
     scanned = 0
     seen_paths: set[str] = set()
     seen_codes: list[str] = []
+    batch: list[tuple[str, str, str, int]] = []
     yield {
         "type": "progress",
         "scanned": 0,
@@ -117,15 +118,23 @@ def iter_scan_library(user_id: int, path: str, *, reconcile: bool, stop=None):
     }
     for code, name, file_path, size in _video_rows(resolved):
         if stop is not None and stop.is_set():
+            if batch:
+                added += db.upsert_local_videos_batch(user_id, root, batch)
+                batch.clear()
             yield {"type": "cancelled"}
             return
         scanned += 1
         seen_paths.add(file_path)
         seen_codes.append(code)
-        if db.upsert_local_video(user_id, code=code, name=name, path=file_path, root=root, size=size):
-            added += 1
-        if scanned % 200 == 0:
+        batch.append((code, name, file_path, size))
+        if len(batch) >= 200:
+            added += db.upsert_local_videos_batch(user_id, root, batch)
+            batch.clear()
             yield {"type": "progress", "scanned": scanned, "added": added, "current": file_path}
+
+    if batch:
+        added += db.upsert_local_videos_batch(user_id, root, batch)
+        batch.clear()
 
     removed = db.delete_local_videos_missing(user_id, root, seen_paths) if reconcile else 0
     yield {

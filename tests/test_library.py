@@ -16,6 +16,11 @@ from app.library import (
 def library_db(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "library.db")
     db.init_db()
+    with db.get_connection() as conn:
+        conn.execute(
+            "INSERT INTO users (id, username, email, password_hash) VALUES (1, 'u', 'u@e.com', 'x')"
+        )
+        conn.commit()
     monkeypatch.setattr("app.library.resolve_directory", lambda path: Path(path))
     return tmp_path
 

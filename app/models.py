@@ -206,6 +206,11 @@ class P115MagnetPushRequest(BaseModel):
     code: str | None = None
 
 
+class P115MagnetBatchPushRequest(BaseModel):
+    magnets: list[str] = Field(default_factory=list)
+    codes: list[str] = Field(default_factory=list)
+
+
 class LoginRequest(BaseModel):
     username: str
     password: str
@@ -282,6 +287,19 @@ class PushHistoryItem(BaseModel):
 
 class PushHistoryResponse(BaseModel):
     items: list[PushHistoryItem] = Field(default_factory=list)
+    total: int = 0
+
+
+class DashboardSummaryResponse(BaseModel):
+    library_videos: int = 0
+    library_codes: int = 0
+    library_bytes: int = 0
+    library_duplicates: int = 0
+    push_total: int = 0
+    push_success: int = 0
+    push_failed: int = 0
+    ignored_pending: int = 0
+    recent_jobs: int = 0
 
 
 class TranslateRequest(BaseModel):

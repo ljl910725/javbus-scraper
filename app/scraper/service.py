@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 import re
 from pathlib import Path
@@ -7,7 +8,9 @@ import aiofiles
 import httpx
 
 from app.config import settings
+from app.core.cache import fuzzy_cache, movie_cache
 from app.models import MovieInfo
+from app.user_settings import effective_proxies, merge_settings
 from app.scraper.article_torrents import (
     fetch_article_quality_map,
     fetch_article_torrents_with_status,
@@ -222,16 +225,29 @@ async def _scrape_javbus_movie(
     return info
 
 
+def _scrape_cache_key(prefix: str, key: str, user_settings: dict | None) -> str:
+    cfg = merge_settings(user_settings)
+    http_proxy, https_proxy = effective_proxies(cfg)
+    return f"{prefix}|{settings.base_url}|{http_proxy or ''}|{https_proxy or ''}|{key}"
+
+
 async def scrape_movie(
     code: str,
     *,
     download_cover: bool = False,
     client: JavBusClient | None = None,
     user_settings: dict | None = None,
+    bypass_cache: bool = False,
 ) -> MovieInfo:
     normalized = normalize_code(code)
     if not normalized:
         raise ScrapeError("番号不能为空")
+
+    cache_key = _scrape_cache_key("movie", normalized, user_settings)
+    if not download_cover and not bypass_cache and client is None:
+        cached = movie_cache.get(cache_key)
+        if isinstance(cached, MovieInfo):
+            return cached.model_copy(deep=True)
 
     http_client = client or get_client(user_settings)
     javbus_result, torrents_result = await asyncio.gather(
@@ -257,14 +273,19 @@ async def scrape_movie(
 
     if isinstance(javbus_result, MovieInfo):
         javbus_result.magnets = merge_magnets(javbus_result.magnets, torrents)
+        if not download_cover and client is None:
+            movie_cache.set(cache_key, javbus_result.model_copy(deep=True))
         return javbus_result
 
     if torrents:
-        return MovieInfo(
+        fallback = MovieInfo(
             code=normalized,
             title=torrents[0].title,
             magnets=sort_magnets(torrents),
         )
+        if not download_cover and client is None:
+            movie_cache.set(cache_key, fallback.model_copy(deep=True))
+        return fallback
 
     javbus_error = (
         f"JavBus：{_source_error_text(javbus_result)}"
@@ -272,6 +293,97 @@ async def scrape_movie(
         else f"JavBus：未找到番号 {normalized} 的匹配结果"
     )
     raise ScrapeError(_combine_source_errors(javbus_error, torrents_error))
+
+
+async def iter_scrape_movies_batch(
+    codes: list[str],
+    *,
+    download_cover: bool = False,
+    user_settings: dict | None = None,
+    bypass_cache: bool = False,
+) -> AsyncIterator[dict]:
+    """Stream batch lookup results as each code completes while limiting concurrency."""
+    client = get_client(user_settings)
+    pending = [(code.strip(), normalize_code(code)) for code in codes]
+    pending = [(raw, normalized) for raw, normalized in pending if normalized]
+    total = len(pending)
+    yield {"type": "start", "total": total}
+    if not pending:
+        yield {"type": "done", "total": 0, "succeeded": 0, "failed": 0}
+        return
+
+    limit = max(1, int(BATCH_CONCURRENCY))
+    semaphore = asyncio.Semaphore(limit)
+    queue: asyncio.Queue[dict] = asyncio.Queue()
+
+    async def _worker(index: int, raw: str, normalized: str) -> None:
+        async with semaphore:
+            try:
+                cache_key = _scrape_cache_key("movie", normalized, user_settings)
+                cached = None if (download_cover or bypass_cache) else movie_cache.get(cache_key)
+                if isinstance(cached, MovieInfo):
+                    movie = cached.model_copy(deep=True)
+                else:
+                    movie = await scrape_movie(
+                        normalized,
+                        download_cover=download_cover,
+                        client=client,
+                        user_settings=user_settings,
+                        bypass_cache=bypass_cache,
+                    )
+                    if not download_cover:
+                        movie_cache.set(cache_key, movie.model_copy(deep=True))
+                await queue.put(
+                    {
+                        "type": "item",
+                        "index": index,
+                        "code": raw,
+                        "movie": movie.model_dump(),
+                    }
+                )
+            except ScrapeError as exc:
+                await queue.put(
+                    {
+                        "type": "error_item",
+                        "index": index,
+                        "code": raw,
+                        "message": str(exc),
+                    }
+                )
+            except Exception as exc:
+                await queue.put(
+                    {
+                        "type": "error_item",
+                        "index": index,
+                        "code": raw,
+                        "message": f"请求失败: {exc}",
+                    }
+                )
+
+    tasks = [
+        asyncio.create_task(_worker(idx, raw, normalized))
+        for idx, (raw, normalized) in enumerate(pending)
+    ]
+    completed = 0
+    succeeded = 0
+    failed = 0
+    try:
+        while completed < total:
+            event = await queue.get()
+            completed += 1
+            if event["type"] == "item":
+                succeeded += 1
+            else:
+                failed += 1
+            event["completed"] = completed
+            event["total"] = total
+            yield event
+        yield {"type": "done", "total": total, "succeeded": succeeded, "failed": failed}
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def scrape_movies_batch(
@@ -321,10 +433,17 @@ async def fuzzy_search_movies(
     query: str,
     *,
     user_settings: dict | None = None,
+    bypass_cache: bool = False,
 ) -> list[dict]:
     keywords = " ".join(query.split())
     if not keywords:
         raise ScrapeError("请输入搜索关键词")
+
+    cache_key = _scrape_cache_key("fuzzy", keywords.lower(), user_settings)
+    if not bypass_cache:
+        cached = fuzzy_cache.get(cache_key)
+        if isinstance(cached, list):
+            return [dict(item) for item in cached]
 
     client = get_client(user_settings)
     search_url = build_fuzzy_search_url(keywords)
@@ -400,4 +519,5 @@ async def fuzzy_search_movies(
                 "has_subtitle": bool(item.has_subtitle or extra.get("has_subtitle")),
             }
         )
+    fuzzy_cache.set(cache_key, [dict(item) for item in results])
     return results

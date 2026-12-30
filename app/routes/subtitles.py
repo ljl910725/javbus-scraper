@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
 from app import db
+from app.core.cache import subtitle_cache
 from app.deps import CurrentUser, OptionalUser
 from app.models import (
     SubtitleBrowseResponse,
@@ -29,10 +30,21 @@ router = APIRouter(prefix="/api/subtitles")
 @router.get("/search", response_model=SubtitleSearchResponse)
 async def subtitle_search(
     code: str = Query(..., min_length=1, description="番号"),
+    refresh: bool = Query(False, description="忽略缓存强制重新搜索"),
     user: OptionalUser = None,
 ) -> SubtitleSearchResponse:
+    cache_key = f"sub:{code.strip().upper()}"
+    if not refresh:
+        cached = subtitle_cache.get(cache_key)
+        if isinstance(cached, dict):
+            return SubtitleSearchResponse(
+                code=cached["code"],
+                results=[SubtitleItem(**item) for item in cached["results"]],
+                providers=cached["providers"],
+            )
     try:
         data = await search_subtitles(code, user_settings=user_settings_from_id(user))
+        subtitle_cache.set(cache_key, data)
         return SubtitleSearchResponse(
             code=data["code"],
             results=[SubtitleItem(**item) for item in data["results"]],
@@ -48,7 +60,7 @@ async def subtitle_browse(
     path: str = Query("", description="要浏览的目录路径，留空显示根目录"),
 ) -> SubtitleBrowseResponse:
     try:
-        data = list_directory(path or None)
+        data = await asyncio.to_thread(list_directory, path or None)
         return SubtitleBrowseResponse(**data)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
