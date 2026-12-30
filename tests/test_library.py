@@ -54,6 +54,27 @@ def test_manual_scan_appends_and_lists_same_code(library_db):
     assert len(db.list_local_videos(1)) == 2
 
 
+def test_cd1_and_cd2_are_not_treated_as_duplicates(library_db):
+    folder = library_db / "parts"
+    _video(folder, "ABP-583-C-cd1.mp4")
+    _video(folder, "ABP-583-C-cd2.mp4")
+    _video(folder, "STARS-761 2023-cd1.mp4")
+    _video(folder, "STARS-761 2023-cd2.mp4")
+    add_library_path(1, str(folder))
+    res = scan_library(1, str(folder), reconcile=False)
+    assert res["duplicates"] == []
+    assert duplicate_groups(1) == []
+    assert db.local_library_stats(1)["duplicate_groups"] == 0
+
+    # 同一分盘出现两份文件时仍应判为重复
+    _video(folder, "ABP-583-cd1.mkv")
+    res2 = scan_library(1, str(folder), reconcile=False)
+    assert len(res2["duplicates"]) == 1
+    assert res2["duplicates"][0]["code"] == "ABP-583"
+    assert res2["duplicates"][0]["part"] == "CD1"
+    assert db.local_library_stats(1)["duplicate_groups"] == 1
+
+
 def test_daily_scan_removes_records_for_missing_files(library_db):
     folder = library_db / "videos"
     kept = folder / "SSIS-001.mp4"

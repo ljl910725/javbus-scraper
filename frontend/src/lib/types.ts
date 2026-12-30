@@ -147,6 +147,7 @@ export interface LibraryFile {
 
 export interface LibraryGroup {
   code: string;
+  part?: string;
   files: LibraryFile[];
   links: string[];
   codes?: string[];

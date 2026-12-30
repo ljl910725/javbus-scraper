@@ -87,6 +87,8 @@ def list_local_videos(user_id: int, root: str | None = None) -> list[dict]:
 
 
 def local_library_stats(user_id: int) -> dict[str, int]:
+    from app.duplicates import extract_part_tag
+
     with get_connection() as conn:
         row = conn.execute(
             """
@@ -99,23 +101,29 @@ def local_library_stats(user_id: int) -> dict[str, int]:
             """,
             (user_id,),
         ).fetchone()
-        dup_row = conn.execute(
+        dup_candidates = conn.execute(
             """
-            SELECT COUNT(*) AS dup_groups
-            FROM (
+            SELECT code, name
+            FROM local_videos
+            WHERE user_id = ? AND code IN (
                 SELECT code FROM local_videos
                 WHERE user_id = ?
                 GROUP BY code
                 HAVING COUNT(*) >= 2
             )
             """,
-            (user_id,),
-        ).fetchone()
+            (user_id, user_id),
+        ).fetchall()
+        counts: dict[tuple[str, str], int] = {}
+        for item in dup_candidates:
+            key = (item["code"], extract_part_tag(item["name"] or ""))
+            counts[key] = counts.get(key, 0) + 1
+        dup_groups = sum(1 for c in counts.values() if c >= 2)
         return {
             "total_videos": int((row["total_videos"] if row else 0) or 0),
             "unique_codes": int((row["unique_codes"] if row else 0) or 0),
             "total_bytes": int((row["total_bytes"] if row else 0) or 0),
-            "duplicate_groups": int((dup_row["dup_groups"] if dup_row else 0) or 0),
+            "duplicate_groups": dup_groups,
         }
 
 

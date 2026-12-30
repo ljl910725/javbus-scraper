@@ -277,7 +277,7 @@ export function LibraryPage() {
           <div className="flex flex-col gap-3">
             {duplicates.map((group) => (
               <div
-                key={group.code}
+                key={`${group.code}-${group.part || ""}`}
                 className="rounded-xl border p-3.5 flex flex-col gap-2"
                 style={{ background: "var(--bg-elevated)", borderColor: "var(--border)" }}
               >
@@ -290,6 +290,7 @@ export function LibraryPage() {
                       style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
                     >
                       {group.code}
+                      {group.part ? ` · ${group.part}` : ""}
                     </button>
                     <button
                       type="button"

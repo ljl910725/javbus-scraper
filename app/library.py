@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from app import db
-from app.duplicates import VIDEO_EXTENSIONS, extract_jav_code
+from app.duplicates import VIDEO_EXTENSIONS, extract_jav_code, extract_part_tag
 from app.scraper.magnets import is_ed2k_link, is_magnet_link, parse_ed2k_link
 from app.subtitles.storage import resolve_directory
 
@@ -50,18 +50,19 @@ def duplicate_groups(user_id: int, codes: list[str] | None = None) -> list[dict]
         if codes is not None
         else db.list_local_videos(user_id)
     )
-    grouped: dict[str, list[dict]] = {}
+    grouped: dict[tuple[str, str], list[dict]] = {}
     for row in rows:
-        grouped.setdefault(row["code"], []).append(
+        part = extract_part_tag(row["name"] or "")
+        grouped.setdefault((row["code"], part), []).append(
             {"name": row["name"], "path": row["path"], "root": row["root"], "size": int(row["size"] or 0)}
         )
     groups = []
-    for code, files in grouped.items():
+    for (code, part), files in grouped.items():
         if len(files) < 2:
             continue
         files.sort(key=lambda item: item["path"])
-        groups.append({"code": code, "files": files, "links": []})
-    groups.sort(key=lambda item: item["code"])
+        groups.append({"code": code, "part": part, "files": files, "links": []})
+    groups.sort(key=lambda item: (item["code"], item["part"]))
     return groups
 
 
